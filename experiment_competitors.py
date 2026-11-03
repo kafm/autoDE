@@ -159,7 +159,7 @@ def get_problems(fnames: str, ndims: int):
         if fname not in CEC_PROBLEMS:
             raise Exception(f"ERROR: Benchmark function {fname} does not exist")
         problem = CEC_PROBLEMS[fname]
-        problems[fname] = cec_instance(problem, ndims) 
+        problems[fname] = cec_instance(problem, ndims, fname) 
     return problems
 
 

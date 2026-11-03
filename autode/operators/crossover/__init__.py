@@ -63,10 +63,19 @@ def exponential(cr: Param) -> CrossoverCallback:
 
 
 def multiple_exponential(cr: Param, t: int = 10) -> CrossoverCallback:
+    if not np.isfinite(t) or t <= 0:
+        raise ValueError("t must be finite and positive")
+
     def callback(ctx: UpdateContext, mx: List[float]):
-        _cr = cr()
+        _cr = float(cr())
+        if not np.isfinite(_cr) or not 0 <= _cr <= 1:
+            raise ValueError(f"Invalid crossover rate: {_cr}")
+
         ndims = len(mx)
         y = ctx.individual.pos.copy()
+        if ndims == 0:
+            return y
+
         em = t * _cr
         es = t * (1 - _cr)
         cr_m = em / (em + 1)
@@ -74,19 +83,29 @@ def multiple_exponential(cr: Param, t: int = 10) -> CrossoverCallback:
         n = ctx.random.integers(low=0, high=ndims)
         mutation_enabled = True
         k = 0
+        stalled = 0
+        max_stalled = 10_000
+
         while k < ndims:
-            if mutation_enabled:
-                while k < ndims and ctx.random.random() < cr_m:
+            previous_k = k
+            probability = cr_m if mutation_enabled else cr_s
+
+            while k < ndims and ctx.random.random() < probability:
+                if mutation_enabled:
                     y[n] = mx[n]
-                    n = (n + 1) % ndims
-                    k += 1
-                mutation_enabled = False
-            else:
-                while k < ndims and ctx.random.random() < cr_s:
-                    #y[n] = ctx.individual.pos[n]
-                    n = (n + 1) % ndims
-                    k += 1
-                mutation_enabled = True
+                n = (n + 1) % ndims
+                k += 1
+
+            mutation_enabled = not mutation_enabled
+            stalled = stalled + 1 if k == previous_k else 0
+
+            if stalled >= max_stalled:
+                raise RuntimeError(
+                    "multiple_exponential made no progress "
+                    f"for {max_stalled} segments "
+                    f"(cr={_cr}, t={t}, completed={k}/{ndims})"
+                )
+
         return y
 
     return callback

@@ -52,9 +52,28 @@ class PSGEWRResetTests(unittest.TestCase):
                                nruns=2, seed=42))
             self.assertEqual(first, second)
             self.assertEqual(first, fresh)
+            convergence = []
+            observed = run(PSGEWR(
+                EvalFn(evaluate, [0.]), str(config_path), 4,
+                nruns=2, seed=42, convergence_callback=convergence.append,
+            ))
+            self.assertEqual(first, observed)
+            self.assertEqual([row["generation"] for row in convergence], [0, 1, 2])
+            self.assertEqual([row["design_evaluations"] for row in convergence], [4, 8, 10])
+            self.assertEqual(convergence[-1]["best_rmse"], observed["fitness"])
             self.assertEqual(first["num_evals"], 20)
             self.assertEqual(params, original_parameters)
             self.assertEqual(pickle.dumps(np.random.get_state()), original_rng)
+
+    def test_population_shrinking_can_be_disabled(self):
+        default = PSGEWR(EvalFn(evaluate, [0.]), None, 20, pmin=4)
+        fixed = PSGEWR(EvalFn(evaluate, [0.]), None, 20, pmin=4,
+                       shrink_population=False)
+        for search in (default, fixed):
+            search._max_g = 10
+            search._g = 8
+        self.assertEqual(default._get_gen_pop_def(), (4, 2))
+        self.assertEqual(fixed._get_gen_pop_def(), (20, 2))
 
     def test_grammar_switch_clears_rules_and_caches(self):
         with tempfile.TemporaryDirectory() as folder:

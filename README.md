@@ -47,3 +47,23 @@ The resolved schedule is saved beside the shared test CSV. Resuming checks both 
 saved schedule and existing CSV seeds; incompatible results require a new
 experiment name. Source files are read without modification. Omitting
 `test_seed_file` retains automatic evaluation-seed generation.
+
+### Testing saved phenotypes at 10D
+
+Run the frozen per-problem phenotypes from `experiment_autode_all_train.csv`
+on the 51 seeds in `experiment_competitors_all_10d.json`, without retraining:
+
+```bash
+python experiment_autode_10d_test.py --dry-run
+python experiment_autode_10d_test.py
+```
+
+Results append to the separate `experiment_autode_all_10d_test.csv`, with
+`AUTO_F1`-style algorithm names and `F1_10D`-style problem names. The resolved
+seed schedule is saved to `experiment_autode_all_10d_test.json`. Rerunning
+resumes completed rows. To evaluate a subset, pass names such as `F1,F3`.
+Optional `--train-csv`, `--seed-file`, `--output`, and `--runs` arguments
+override the defaults. Input paths default to the script directory.
+
+The runner retains the existing AUTO bounds and stopping policy: at most
+100,000 fitness evaluations at 10D, with early stopping at the known optimum.

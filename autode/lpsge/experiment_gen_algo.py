@@ -152,6 +152,11 @@ class Experiment:
         rmethod:str ="kruns", 
         nruns: int = 5, 
         test_seed_file: Optional[str | Dict[int, str]] = None,
+        shrink_population: bool = True,
+        convergence_callback: Optional[Callable[[dict], None]] = None,
+        search_strategy: str = "psge",
+        generations: Optional[int] = None,
+        max_design_evals: Optional[int] = None,
     ):
         self._name = name
         self._max_experiments = max_experiments
@@ -162,6 +167,11 @@ class Experiment:
         self._elitesize = elitesize
         self._nruns = nruns
         self._rmethod = rmethod
+        self._shrink_population = shrink_population
+        self._convergence_callback = convergence_callback
+        self._search_strategy = search_strategy
+        self._generations = generations
+        self._max_design_evals = max_design_evals
         # A single file uses full problem keys; dimension-specific competitor
         # files may use bare problem names (e.g. F1).
         self._test_seed_file = test_seed_file
@@ -187,7 +197,14 @@ class Experiment:
                 popsize=self._popsize,
                 nruns=self._nruns,
                 elitesize=self._elitesize,
-                seed=seed
+                seed=seed,
+                pmin=self._pmin,
+                rmethod=self._rmethod,
+                shrink_population=self._shrink_population,
+                convergence_callback=self._convergence_callback,
+                search_strategy=self._search_strategy,
+                generations=self._generations,
+                max_design_evals=self._max_design_evals,
             )
             return ExperimentRunResult(data=[{
                 "problem": state.traning_set,

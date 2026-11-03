@@ -54,7 +54,9 @@ class PostTrainingExperimentTests(unittest.TestCase):
                                     name="held_out", seed=11)]
             experiment = Experiment(
                 name, {"F1": ExperimentProblems(train=train, test=test)},
-                "parameters.yml", 4, max_experiments=2)
+                "parameters.yml", 4, max_experiments=2,
+                shrink_population=False, generations=7,
+                convergence_callback=print, search_strategy="random")
             result = dict(genotype=[], phenotype="generated algorithm", fitness=1.,
                           runtime=2., num_g=3, num_evals=4)
             with patch("autode.lpsge.experiment_gen_algo.search_optimizer", return_value=result) as search, \
@@ -63,6 +65,10 @@ class PostTrainingExperimentTests(unittest.TestCase):
                 experiment.run()
             search.assert_called_once()
             self.assertIs(search.call_args.kwargs["problems"], train)
+            self.assertFalse(search.call_args.kwargs["shrink_population"])
+            self.assertEqual(search.call_args.kwargs["generations"], 7)
+            self.assertIs(search.call_args.kwargs["convergence_callback"], print)
+            self.assertEqual(search.call_args.kwargs["search_strategy"], "random")
             self.assertEqual(evaluate.call_count, 2)
             seeds = json.loads(Path(f"{name}_test.json").read_text())
             self.assertEqual(set(seeds), {"held_out_10D"})
@@ -166,6 +172,10 @@ class PostTrainingExperimentTests(unittest.TestCase):
             search.assert_called_once_with(problems=state.problems.train,
                                            parameters_file="parameters.yml",
                                            popsize=4, nruns=5, elitesize=2,
+                                   pmin=2, rmethod="kruns", shrink_population=True,
+                                   convergence_callback=None, search_strategy="psge",
+                                   generations=None,
+                                   max_design_evals=None,
                                            seed=json.loads(Path(f"{name}_train.json").read_text())["F1"][0])
             self.assertEqual(state.test_algo, "generated algorithm")
             with Path(f"{name}_train.csv").open() as file:

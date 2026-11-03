@@ -18,6 +18,7 @@ from dataclasses import dataclass, replace
 from typing import Callable, List, Optional
 from autode.core.stop_condition import StopCondition
 from autode.lpsge.psgewr import PSGEWR, EvalFn
+from autode.lpsge.random_search import RandomSearch
 
 def _build_update_strategy(picker, mutation, crossover, reparation, convergence_booster):
     return UpdateMethod(
@@ -193,11 +194,25 @@ def search_optimizer(
     elitesize: int = 2,
     rmethod:str ="kruns", 
     nruns: int = 5,
-    seed: Optional[int] = None
+    seed: Optional[int] = None,
+    shrink_population: bool = True,
+    convergence_callback: Optional[Callable[[dict], None]] = None,
+    search_strategy: str = "psge",
+    generations: Optional[int] = None,
+    max_design_evals: Optional[int] = None,
 ):
+    """Search DE designs using the existing parameter-file configuration.
+
+    max_design_evals counts candidate designs, including initialization, not
+    their repeated DE runs or objective calls. When supplied it replaces the
+    generation/optimal-fitness stop, truncating the final batch to fit exactly.
+    """
     start_time = time.time()
     print(f"Starting search at {start_time}")
-    res = PSGEWR(
+    if search_strategy not in ("psge", "random"):
+        raise ValueError(f"Unknown search strategy: {search_strategy}")
+    search_type = PSGEWR if search_strategy == "psge" else RandomSearch
+    res = search_type(
         evaluation_function=EvalFn(
             fn=partial(auto_de_evals, problems=problems),
             optimal=[problem.global_optimum for problem in problems]
@@ -208,7 +223,11 @@ def search_optimizer(
         elitesize=elitesize,
         rmethod=rmethod, 
         nruns=nruns,
-        seed=seed
+        seed=seed,
+        shrink_population=shrink_population,
+        convergence_callback=convergence_callback,
+        generations=generations,
+        max_design_evals=max_design_evals,
     ).run()
     res["runtime"] = time.time() - start_time
     return res

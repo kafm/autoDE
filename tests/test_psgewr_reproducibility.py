@@ -84,10 +84,24 @@ class PSGEWRReproducibilityTests(unittest.TestCase):
             np.random.set_state(rng_state)
 
     def test_search_optimizer_forwards_training_seed(self):
+        callback = lambda row: None
         with patch("autode.lpsge.auto_de.PSGEWR") as search:
             search.return_value.run.return_value = {}
-            search_optimizer([], None, 4, seed=2**32 - 1)
+            search_optimizer([], None, 4, seed=2**32 - 1,
+                             shrink_population=False,
+                             convergence_callback=callback, generations=7,
+                             max_design_evals=25)
         self.assertEqual(search.call_args.kwargs["seed"], 2**32 - 1)
+        self.assertFalse(search.call_args.kwargs["shrink_population"])
+        self.assertIs(search.call_args.kwargs["convergence_callback"], callback)
+        self.assertEqual(search.call_args.kwargs["generations"], 7)
+        self.assertEqual(search.call_args.kwargs["max_design_evals"], 25)
+
+    def test_search_optimizer_selects_random_search(self):
+        with patch("autode.lpsge.auto_de.RandomSearch") as search:
+            search.return_value.run.return_value = {}
+            search_optimizer([], None, 4, search_strategy="random")
+        search.assert_called_once()
 
     def test_omitted_seed_generates_32bit_master_and_ignores_configuration(self):
         with patch("autode.lpsge.psgewr.secrets.randbits", return_value=2**32 - 1) as generate:
