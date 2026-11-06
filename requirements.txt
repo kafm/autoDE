@@ -1,3 +1,5 @@
+cmaes==0.13.1
+ioh==0.3.22
 joblib==1.6.0
 Jinja2==3.1.6
 mlx==0.32.4; sys_platform == "darwin" and platform_machine == "arm64"

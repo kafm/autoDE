@@ -5,7 +5,7 @@ import unittest
 
 import numpy as np
 
-from autode.core.events import PubSub
+from autode.core.events import GENERATION_ENDED_EVT, GENERATION_FINALIZED_EVT, GENERATION_START_EVT, PubSub
 
 cma = importlib.import_module('autode.operators.mutation.cma')
 
@@ -63,10 +63,47 @@ class CmaReproducibilityTests(unittest.TestCase):
         np.testing.assert_array_equal(wrappers[0].ask(None), wrappers[1].ask(None))
         for wrapper, rng in zip(wrappers, generators):
             state = pickle.dumps(rng.bit_generator.state)
-            wrapper._start(SimpleNamespace(popsize=4, random=rng))
+            wrapper._optimizer.resize_population(4)
             self.assertIs(wrapper._optimizer._rng, rng)
             self.assertEqual(pickle.dumps(rng.bit_generator.state), state)
         np.testing.assert_array_equal(wrappers[0].ask(None), wrappers[1].ask(None))
+
+
+    def test_resize_uses_survivors_and_preserves_adaptation(self):
+        events = PubSub()
+        wrapper = cma.CmaWrapper(events, .5)
+        rng = np.random.default_rng(42)
+        ranked = [SimpleNamespace(pos=rng.random(3), fit=i) for i in range(10)]
+        ctx = SimpleNamespace(
+            popsize=10, random=rng,
+            parent=SimpleNamespace(ndims=lambda: 3, num_gen=lambda: 0),
+            population=SimpleNamespace(size=lambda: len(ranked), get_ranked=lambda: ranked),
+        )
+        events.publish(GENERATION_START_EVT, ctx)
+        optimizer = wrapper._optimizer
+        initial_mean = optimizer._mean.copy()
+        events.publish(GENERATION_ENDED_EVT, ctx)
+        np.testing.assert_array_equal(optimizer._mean, initial_mean)
+
+        del ranked[6:]
+        events.publish(GENERATION_FINALIZED_EVT, ctx)
+        self.assertEqual(optimizer._mu, 3)
+        self.assertTrue(np.all(optimizer._weights[3:] < 0))
+        weights = np.log(3.5 / np.arange(1, 4))
+        expected = np.average([i.pos for i in ranked[:3]], axis=0, weights=weights)
+        np.testing.assert_allclose(optimizer._mean, expected)
+        for path in (optimizer._p_sigma, optimizer._pc):
+            self.assertGreater(np.linalg.norm(path), 0)
+
+        # The next size change updates weights without touching accumulated state.
+        fields = ('_mean', '_sigma', '_C', '_p_sigma', '_pc', '_cc', '_c_sigma',
+                  '_c1', '_cmu', '_d_sigma')
+        before = {key: np.copy(getattr(optimizer, key)) for key in fields}
+        optimizer.resize_population(5)
+        for key, value in before.items():
+            np.testing.assert_array_equal(getattr(optimizer, key), value)
+        events.publish(GENERATION_START_EVT, ctx)
+        self.assertIs(wrapper._optimizer, optimizer)
 
 
 if __name__ == '__main__':

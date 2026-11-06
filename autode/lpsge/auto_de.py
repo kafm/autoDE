@@ -81,6 +81,7 @@ class _Mutation:
         self.rand_to_best_2 = partial(ops.mutation.rand_to_best_y, diff_size=2)
         self.current_to_rand_1 = partial(ops.mutation.current_to_rand_y, diff_size=1)
         self.current_to_best_1 = partial(ops.mutation.current_to_best_y, diff_size=1)
+        self.rand_to_pbest_1 = ops.mutation.rand_to_pbest
         self.current_to_pbest_1 = ops.mutation.current_to_pbest
         self.current_to_pbestw_1 = ops.mutation.current_to_pbestw
         self.current_to_ord_best_1 = ops.mutation.current_to_ord_best

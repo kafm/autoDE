@@ -16,7 +16,7 @@ from autode.core import (
     ParamRepairStrategy
 )
 import numpy as np
-from .common import generate_cauchy_bt_0_1, lehmer_mean, normalize_values
+from .common import phase_progress, generate_cauchy_bt_0_1, lehmer_mean, normalize_values
 
 class IlShade(object):
 
@@ -55,13 +55,12 @@ class IlShade(object):
     @staticmethod
     def cauchy_repair_strategy() -> ParamRepairStrategy:
         def callback(ctx: GenerationContext, value: ParamValue) -> ParamValue:
-            g = ctx.parent.num_gen()
-            max_g = ctx.parent.max_gen()
-            if g < .25*max_g:
+            progress = phase_progress(ctx)
+            if progress < .25:
                 return min(value,.7)
-            elif g < .5*max_g:
+            elif progress < .5:
                 return min(value,.8)
-            elif g < .75*max_g:
+            elif progress < .75:
                 return min(value,.9)
             return value
         return callback
@@ -91,11 +90,10 @@ class IlShade(object):
     @staticmethod
     def normal_repair_strategy() -> ParamRepairStrategy:
         def callback(ctx: GenerationContext, value: ParamValue) -> ParamValue:
-            g = ctx.parent.num_gen()
-            max_g = ctx.parent.max_gen()
-            if g < .25*max_g:
+            progress = phase_progress(ctx)
+            if progress < .25:
                 return max(value,.5)
-            elif g < .5*max_g:
+            elif progress < .5:
                 return max(value,.25)
             return value
         return callback
@@ -116,7 +114,7 @@ class IlShade(object):
                     value = 0
                     think_fast = True
                 else:
-                    value = (np.average(values, weights=normalize_values(weights)) + loc)/2
+                    value = (lehmer_mean(values, weights=normalize_values(weights)) + loc)/2
             return ParamValueLearned(value=value, think_fast=think_fast)
 
         return callback
@@ -141,26 +139,25 @@ class _IlShadeMemory(ParamMemory):
     
 
     def end_memorization(self, ctx: GenerationContext, params: List[AdaptativeParam]):
-        if ctx.population.has_improvements():
-            new_entry_values = {}
+        if not ctx.population.has_improvements():
+            return
+        if self._k != self._fixed_index:
             old_entry = self._entries[self._k]
-            new_entry_values = {
+            values = {
                 param.id(): self._get_param_learnings(
                     param, old_entry.get(param.id(), param.initial_value())
                 )
-                for param in params
-                if param.memorizable()
+                for param in params if param.memorizable()
             }
-            self._entries[self._k] = ParamMemoryEntry(values=new_entry_values)
-            k = self._k + 1
-            self._k = k if k < self._fixed_index else 0
+            self._entries[self._k] = ParamMemoryEntry(values=values)
+        self._k = (self._k + 1) % self._size
 
     def _get_param_learnings(
-        self, param: AdaptativeParam, memory_value: Optional[ParamValueLearned]
+        self, param: AdaptativeParam, memory_value: ParamValueLearned
     ) -> ParamValueLearned:
-        if memory_value and memory_value.think_fast:
+        if memory_value.think_fast:
             return memory_value
-        return param.get_learnings()
+        return param.get_learnings(previous_value=memory_value.value)
 
     def get(self, individuals: List[Individual]) -> Dict[int, ParamMemoryEntry]:
         size = len(individuals)

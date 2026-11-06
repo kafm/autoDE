@@ -15,6 +15,7 @@ class Experiment:
         save_point: int = 1,
         seed_schedule: Dict[str, List[int]] = None,
         resume_by_pair: bool = False,
+        ndims: int | None = None,
     ):
         self._filename = filename
         self._algos = algos
@@ -22,10 +23,13 @@ class Experiment:
         self._max_experiments = max_experiments
         self._save_point = save_point
         self._headers = ["no", "algo", "problem", "solution", "fit", "seed"]
+        self._ndims = ndims
+        if ndims is not None:
+            self._headers.insert(3, "ndims")
         self._num_experiments = 0
         self._seeds: Dict[str, List[int]] = {}
         self._seed_schedule = seed_schedule
-        self._resume_by_pair = resume_by_pair
+        self._resume_by_pair = resume_by_pair or ndims is not None
         self._completed = set()
 
     def run(self):
@@ -47,15 +51,30 @@ class Experiment:
                     print(f"Running {aname} for problem {pname}")
                     astart = time.time()
                     solution, fit = afn(pfn, seed=seed)
-                    results.append([i, aname, pname, solution, fit, seed])
+                    row = [i, aname, pname, solution, fit, seed]
+                    if self._ndims is not None:
+                        row.insert(3, self._ndims)
+                    if self._resume_by_pair:
+                        self._save_results([row])
+                    else:
+                        results.append(row)
                     print(f"Algo {aname} ended after {(time.time() - astart)/60} minutes")
-            self._save_results(results)
+            if results:
+                self._save_results(results)
             iend = time.time()
             print(f"Ended sample no {i} after {(iend - istart)/60} minutes")
         gend = time.time()
         print(f"Ended experiment no {i} after {(gend - gstart)/60} minutes")
 
     def _init_seeds(self):
+        if self._ndims is not None and self._seed_schedule is not None:
+            # Different dimensions share a CSV but use distinct study schedules.
+            if any(
+                len(self._seed_schedule.get(p, [])) < self._max_experiments for p in self._problems
+            ):
+                raise ValueError(f"Missing seed schedule for {self._ndims}D")
+            self._seeds = self._seed_schedule
+            return
         if self._seed_schedule is not None:
             self._seeds = save_external_seed_schedule(
                 self._filename, self._seed_schedule, self._problems, self._max_experiments
@@ -71,7 +90,7 @@ class Experiment:
             writer.writerows(results)
 
     def _init_csv(self):
-        if not os.path.exists(self._filename):
+        if not os.path.exists(self._filename) or os.path.getsize(self._filename) == 0:
             with open(self._filename, mode="w", newline="") as file:
                 writer = csv.writer(file)
                 writer.writerow(self._headers)
@@ -83,10 +102,14 @@ class Experiment:
         with open(self._filename, mode="r") as file:
             reader = csv.reader(file)
             rows = list(reader)
-        if rows and rows[0] == self._headers[:-1]:
-            # Historical runs did not receive these seeds. Leave their seed
-            # cells empty rather than attributing the new schedule to them.
-            rows = [self._headers] + [row + [""] for row in rows[1:]]
+        header = rows[0]
+        if header != self._headers:
+            if self._ndims is not None or header != self._headers[:-1]:
+                raise ValueError(f"Unexpected CSV header in {self._filename}: expected {self._headers}")
+            # Legacy seedless files belong only to experiments without ndims.
+            for row in rows[1:]:
+                row.append("")
+            rows[0] = self._headers
             temporary_path = None
             try:
                 with tempfile.NamedTemporaryFile(
@@ -99,10 +122,16 @@ class Experiment:
             finally:
                 if temporary_path and os.path.exists(temporary_path):
                     os.unlink(temporary_path)
-        elif rows and rows[0] != self._headers:
-            raise ValueError(f"Unexpected CSV header in {self._filename}")
         if self._resume_by_pair:
-            self._completed = {(int(row[0]), row[1], row[2]) for row in rows[1:]}
+            for row in rows[1:]:
+                run, algo, problem = int(row[0]), row[1], row[2]
+                if self._ndims is not None:
+                    if int(row[3]) != self._ndims:
+                        continue
+                    seeds = self._seeds.get(problem, [])
+                    if not 1 <= run <= len(seeds) or int(row[-1]) != seeds[run - 1]:
+                        raise ValueError(f"Seed mismatch for {problem}, {self._ndims}D, run {run}")
+                self._completed.add((run, algo, problem))
             self._num_experiments = 0
             pairs = [(aname, pname) for aname in self._algos for pname in self._problems]
             if pairs:

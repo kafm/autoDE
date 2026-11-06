@@ -56,6 +56,8 @@ class UpdateMethod:
     filter: Optional[FilterNeighborsCallback] = None
     convergence_booster: Optional[ConvergenceBooster] = None
 
+    accept_fitness_ties: bool = False
+
     def __post_init__(self):
         if self.picker is None:
             self.picker = self._default_picker
@@ -164,6 +166,8 @@ class UpdateMethod:
             SelectionContext(individual=parent, trial=offspring, parent=ctx)
         ):
             return EvaluationResult(survivor=offspring, archived=parent)
+        if self.accept_fitness_ties and fit == individual.fit:
+            return EvaluationResult(survivor=offspring)
         return EvaluationResult(survivor=parent)
 
 

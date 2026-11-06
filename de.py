@@ -116,7 +116,7 @@ def lshade(fit_fn, lb, ub, ndims, popsize, stop_condition, f=.5, cr=.5, h=6, p=.
     )
     return search(fit_fn, lb, ub, ndims)
 
-def ilshade(fit_fn, lb, ub, ndims, popsize, stop_condition, f=.5, cr=.5, h=6, p_min=.1, p_max=.2, r_arc=2.6, include_archive=False):
+def ilshade(fit_fn, lb, ub, ndims, popsize, stop_condition, f=.5, cr=.8, h=6, p_min=.1, p_max=.2, r_arc=2.6, include_archive=True):
     events = PubSub()
     params = Params(events=events, memory=ops.params.ilshade.memory(h))
     search = create_optimizer(
@@ -127,7 +127,7 @@ def ilshade(fit_fn, lb, ub, ndims, popsize, stop_condition, f=.5, cr=.5, h=6, p_
             UpdateMethod(
                 mutation=ops.mutation.current_to_pbest(
                     f=params.adaptative(ops.params.ilshade.cauchy(initial_value=f)),
-                    p=params.adaptative(ops.params.eval.linear(events=events,low=p_min, high=p_max)),
+                    p=params.adaptative(ops.params.eval.linear(events=events,low=p_max, high=p_min)),
                     include_archive=include_archive
                 ),
                 crossover=ops.crossover.binomial(
@@ -135,6 +135,7 @@ def ilshade(fit_fn, lb, ub, ndims, popsize, stop_condition, f=.5, cr=.5, h=6, p_
                 ),
                 reparation=ops.reparation.clip(),
                 selection=ops.selection.elitist(),
+                accept_fitness_ties=True,
             )
         ],
         stop_condition=stop_condition,
@@ -143,7 +144,7 @@ def ilshade(fit_fn, lb, ub, ndims, popsize, stop_condition, f=.5, cr=.5, h=6, p_
     )
     return search(fit_fn, lb, ub, ndims)
 
-def jso(fit_fn, lb, ub, ndims, popsize, stop_condition, f=.5, cr=.5, h=6, p_min=.1, p_max=.2, r_arc=2.6, include_archive=False):
+def jso(fit_fn, lb, ub, ndims, popsize, stop_condition, f=.3, cr=.8, h=5, p_min=.125, p_max=.25, r_arc=2.6, include_archive=True):
     events = PubSub()
     params = Params(events=events, memory=ops.params.ilshade.memory(h))
     search = create_optimizer(
@@ -154,7 +155,7 @@ def jso(fit_fn, lb, ub, ndims, popsize, stop_condition, f=.5, cr=.5, h=6, p_min=
             UpdateMethod(
                 mutation=ops.mutation.current_to_pbestw(
                     f=params.adaptative(ops.params.jso.cauchy(initial_value=f)),
-                    p=params.adaptative(ops.params.eval.linear(events=events,low=p_min, high=p_max)),
+                    p=params.adaptative(ops.params.eval.linear(events=events,low=p_max, high=p_min)),
                     include_archive=include_archive
                 ),
                 crossover=ops.crossover.binomial(
@@ -162,6 +163,7 @@ def jso(fit_fn, lb, ub, ndims, popsize, stop_condition, f=.5, cr=.5, h=6, p_min=
                 ),
                 reparation=ops.reparation.clip(),
                 selection=ops.selection.elitist(),
+                accept_fitness_ties=True,
             )
         ],
         stop_condition=stop_condition,

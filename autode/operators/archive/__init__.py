@@ -35,5 +35,5 @@ class _ArchiveWithRandomRemoval(Archive):
         if new_size and self._allow_resizing:
             self._maxsize = new_size
         if self._maxsize < len(self._items):
-            indices = self._rng.choice(len(self._items), size=self._maxsize)
+            indices = self._rng.choice(len(self._items), size=self._maxsize, replace=False)
             self._items = [self._items[i] for i in indices]

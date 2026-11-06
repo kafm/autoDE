@@ -4,6 +4,7 @@ import os
 import tempfile
 from unittest.mock import patch
 
+import ioh
 import numpy as np
 
 from cec2022 import CEC2022, CEC2022_PROBLEMS
@@ -50,13 +51,23 @@ class CEC2022Tests(unittest.TestCase):
                     self.assertTrue((batch >= problem.BIASES[num] - 0.02).all())
 
     def test_numpy_integration_and_compatibility_wrapper(self):
-        for name, factory in CEC2022_PROBLEMS.items():
-            with self.subTest(function=name):
-                instance = factory(ndims=10)
-                values = instance.problem(np.zeros((4, 10)))
-                self.assertIsInstance(values, np.ndarray)
-                self.assertEqual(values.shape, (4,))
-                self.assertIsInstance(instance.problem(np.zeros(10)), float)
+        for dim in (2, 10, 20):
+            population = np.random.default_rng(2022).uniform(-100, 100, (4, dim))
+            for name, factory in CEC2022_PROBLEMS.items():
+                num = int(name[1:])
+                with self.subTest(function=name, dimension=dim):
+                    if dim == 2 and num in (6, 7, 8):
+                        with self.assertRaises(ValueError):
+                            factory(ndims=dim)
+                        continue
+                    instance = factory(ndims=dim)
+                    expected = ioh.get_problem(1000 + num, 1, dim, ioh.ProblemClass.CEC2022)
+                    values = instance.problem(population)
+                    self.assertIsInstance(values, np.ndarray)
+                    np.testing.assert_array_equal(values, expected(population))
+                    self.assertIsInstance(instance.problem(population[0]), float)
+                    self.assertEqual(instance.problem(population[0]), values[0])
+                    self.assertEqual(instance.global_optimum, expected.optimum.y)
         self.assertTrue(np.isfinite(cec2022_func(1).values(np.zeros((10, 1))).ObjFunc[0]))
 
     def test_reference_orientation_and_working_directory_independence(self):
@@ -69,7 +80,7 @@ class CEC2022Tests(unittest.TestCase):
                     with self.subTest(function=num):
                         expected = np.array([reference.cec22_test_func(x, 10, 1, num)[0]
                                              for x in population])
-                        actual = CEC2022_PROBLEMS[f'F{num}'](ndims=10).problem(population)
+                        actual = CEC2022(num, 10)(population)
                         np.testing.assert_allclose(actual, expected, rtol=1e-11, atol=1e-8)
                         empty = CEC2022(num, 10)(np.empty((0, 10)))
                         self.assertEqual(empty.shape, (0,))

@@ -1,9 +1,18 @@
+from sys import maxsize
 from typing import Optional, List
 from numpy.random import Generator
 import scipy.stats as ss
 from scipy.spatial import distance
 import numpy as np
 from autode.core import ParamValue, Individual, MAX_PICKER_ITER
+
+
+def phase_progress(ctx):
+    search = ctx.parent
+    generations = search.max_gen()
+    if generations < maxsize:
+        return search.num_gen() / generations
+    return search.num_evals() / search.max_evals()
 
 
 def normalize_values(w: List[float]) -> List[float]:

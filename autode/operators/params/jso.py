@@ -5,6 +5,7 @@ from autode.core import (
     ParamValue,
     ParamRepairStrategy
 )
+from .common import phase_progress
 from .ilshade import IlShade
 
 class Jso(object):
@@ -36,9 +37,8 @@ class Jso(object):
     @staticmethod
     def cauchy_repair_strategy() -> ParamRepairStrategy:
         def callback(ctx: GenerationContext, value: ParamValue) -> ParamValue:
-            g = ctx.parent.num_gen()
-            max_g = ctx.parent.max_gen()
-            if g < .6*max_g:
+            progress = phase_progress(ctx)
+            if progress < .6:
                 return min(value,.7)
             return value
         return callback
@@ -46,11 +46,10 @@ class Jso(object):
     @staticmethod
     def normal_repair_strategy() -> ParamRepairStrategy:
         def callback(ctx: GenerationContext, value: ParamValue) -> ParamValue:
-            g = ctx.parent.num_gen()
-            max_g = ctx.parent.max_gen()
-            if g < .25*max_g:
+            progress = phase_progress(ctx)
+            if progress < .25:
                 return max(value,.7)
-            elif g < .5*max_g:
+            elif progress < .5:
                 return max(value,.6)
             return value
         return callback

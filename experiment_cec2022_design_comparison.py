@@ -29,7 +29,7 @@ MASTER_SEED = secrets.randbits(32)
 TRAINING_RUNS = 5
 MAX_DESIGN_EVALS = 136  # Section IV-D example; includes initialization.
 PARAMETERS_FILE = ROOT / "autode" / "standard.yml"
-OUTPUT = ROOT / "results" / "cec2022_design_convergence.csv"
+OUTPUT = ROOT / "results" / "cec2022_ioh_design_convergence.csv"
 APPROACHES = {
     "psge_reduction": {"population": 20, "minimum_population": 4},
     "psge_fixed": {"population": 20, "minimum_population": 20},

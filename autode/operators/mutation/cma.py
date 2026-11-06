@@ -5,9 +5,9 @@ from autode.core import (
     MutationCallback,
     PubSub,
     GENERATION_START_EVT,
-    GENERATION_ENDED_EVT,
     GenerationContext,
 )
+from autode.core.events import GENERATION_FINALIZED_EVT
 import numpy as np
 import math
 
@@ -18,7 +18,7 @@ def cma(events: PubSub, initial_sigma: int = 0.5) -> MutationCallback:
 class CmaWrapper:
     def __init__(self, events: PubSub, initial_sigma: float):
         self._unsub_gen_start = events.subscribe(GENERATION_START_EVT, self._start)
-        self._unsub_gen_end = events.subscribe(GENERATION_ENDED_EVT, self._tell)
+        self._unsub_gen_end = events.subscribe(GENERATION_FINALIZED_EVT, self._tell)
         self._initial_sigma = initial_sigma
         self._optimizer: Cma = None
 
@@ -30,6 +30,7 @@ class CmaWrapper:
         return self._optimizer.ask()
 
     def _tell(self, ctx: GenerationContext):
+        self._optimizer.resize_population(ctx.population.size())
         self._optimizer.tell(ctx)
 
     def _start(self, ctx: GenerationContext):
@@ -38,14 +39,6 @@ class CmaWrapper:
                 population_size= ctx.popsize,
                 mean=ctx.random.random(ctx.parent.ndims()),
                 sigma=self._initial_sigma,
-                rng=ctx.random
-            )
-        elif self._optimizer._popsize != ctx.popsize:
-            self._optimizer = Cma(
-                population_size=ctx.popsize,
-                mean=self._optimizer._mean,
-                sigma=abs(self._optimizer._sigma) if self._optimizer._sigma != 0 else 1e-8,
-                cov=self._optimizer._C,
                 rng=ctx.random
             )
 
@@ -80,19 +73,7 @@ class Cma:
             population_size = 4 + math.floor(3 * math.log(n_dim))  # (eq. 48)
         assert population_size > 0, "popsize must be non-zero positive value."
 
-        mu = population_size // 2
-
-        # (eq.49)
-        weights_prime = np.array(
-            [
-                math.log((population_size + 1) / 2) - math.log(i + 1)
-                for i in range(population_size)
-            ]
-        )
-        mu_eff = (np.sum(weights_prime[:mu]) ** 2) / np.sum(weights_prime[:mu] ** 2)
-        mu_eff_minus = (np.sum(weights_prime[mu:]) ** 2) / np.sum(
-            weights_prime[mu:] ** 2
-        )
+        raw_weights, mu_eff = self._rank_weights(population_size)
 
         # learning rate for the rank-one update
         alpha_cov = 2
@@ -107,20 +88,6 @@ class Cma:
         assert c1 <= 1 - cmu, "invalid learning rate for the rank-one update"
         assert cmu <= 1 - c1, "invalid learning rate for the rank-μ update"
 
-        min_alpha = min(
-            1 + c1 / cmu,  # eq.50
-            1 + (2 * mu_eff_minus) / (mu_eff + 2),  # eq.51
-            (1 - c1 - cmu) / (n_dim * cmu),  # eq.52
-        )
-
-        # (eq.53)
-        positive_sum = np.sum(weights_prime[weights_prime > 0])
-        negative_sum = np.sum(np.abs(weights_prime[weights_prime < 0]))
-        weights = np.where(
-            weights_prime >= 0,
-            1 / positive_sum * weights_prime,
-            min_alpha / negative_sum * weights_prime,
-        )
         cm = 1  # (eq. 54)
 
         # learning rate for the cumulation for the step-size control (eq.55)
@@ -135,9 +102,6 @@ class Cma:
         assert cc <= 1, "invalid learning rate for cumulation for the rank-one update"
 
         self._n_dim = n_dim
-        self._popsize = population_size
-        self._mu = mu
-        self._mu_eff = mu_eff
 
         self._cc = cc
         self._c1 = c1
@@ -151,7 +115,7 @@ class Cma:
             1.0 - (1.0 / (4.0 * self._n_dim)) + 1.0 / (21.0 * (self._n_dim**2))
         )
 
-        self._weights = weights
+        self._set_recombination(raw_weights, mu_eff)
 
         # evolution path
         self._p_sigma = np.zeros(n_dim)
@@ -170,6 +134,39 @@ class Cma:
         self._B: Optional[np.ndarray] = None
         self._rng = rng
 
+
+    @staticmethod
+    def _rank_weights(size):
+        if size < 2:
+            raise ValueError("CMA recombination requires at least two individuals")
+        raw = np.array([math.log((size + 1) / 2) - math.log(rank)
+                        for rank in range(1, size + 1)])
+        parents = raw[:size // 2]
+        return raw, np.sum(parents) ** 2 / np.sum(parents ** 2)
+
+    def _set_recombination(self, raw, mu_eff):
+        weights = np.zeros_like(raw)
+        positive = raw > 0
+        weights[positive] = raw[positive] / np.sum(raw[positive])
+        if self._cmu > 0:
+            negative = raw[raw < 0]
+            mu_eff_minus = np.sum(negative) ** 2 / np.sum(negative ** 2)
+            alpha = min(
+                1 + self._c1 / self._cmu,
+                1 + 2 * mu_eff_minus / (mu_eff + 2),
+                (1 - self._c1 - self._cmu) / (self._n_dim * self._cmu),
+            )
+            weights[raw < 0] = alpha * negative / np.sum(np.abs(negative))
+
+        self._popsize = len(raw)
+        self._mu = self._popsize // 2
+        self._mu_eff = mu_eff
+        self._weights = weights
+
+    def resize_population(self, size: int):
+        """Adjust recombination for the survivors, retaining the learned CMA state."""
+        if size != self._popsize:
+            self._set_recombination(*self._rank_weights(size))
 
     def __getstate__(self) -> Dict[str, Any]:
         attrs = {}
@@ -223,10 +220,14 @@ class Cma:
         ) * C_2.dot(y_w)
 
         norm_p_sigma = np.linalg.norm(self._p_sigma)
-        self._sigma *= np.exp(
-            (self._c_sigma / self._d_sigma) * (norm_p_sigma / self._chi_n - 1)
-        )
-        self._sigma = float(np.clip(self._sigma, _EPS, _SIGMA_MAX))
+        log_scale = (self._c_sigma / self._d_sigma) * (norm_p_sigma / self._chi_n - 1)
+        log_sigma = math.log(self._sigma) + log_scale
+        if log_sigma >= math.log(_SIGMA_MAX):
+            self._sigma = _SIGMA_MAX
+        elif log_sigma <= math.log(_EPS):
+            self._sigma = _EPS
+        else:
+            self._sigma = math.exp(log_sigma)
 
         # Covariance matrix adaption
         h_sigma_cond_left = norm_p_sigma / math.sqrt(

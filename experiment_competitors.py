@@ -1,5 +1,9 @@
+import math
 import sys
+from pathlib import Path
 from functools import partial
+
+import numpy as np
 from autode.experiment import Experiment, Benchmark
 import autode.operators as ops
 from autode.core import (
@@ -11,6 +15,8 @@ from autode.core import (
 )
 import autode.operators as ops
 from experiment_autode import CEC_PROBLEMS, cec_instance
+from autode.experiment.seeds import read_seed_schedule
+from ipop_cmaes import ipop_cmaes
 
 def lshade_spacma(problem: Benchmark, ndims=None, stop_condition=None, popsize=None, f=.5, cr=.5, h=5, p=.11, r_arc=1.4, p_ensemble=.5, learning_rate=.8, seed=None):
     events = PubSub()
@@ -148,6 +154,50 @@ def eblshade(problem:Benchmark, ndims=None, popsize=None, stop_condition=None, h
     )
     return search(fit_fn, lb, ub, ndims)
 
+def jso(problem:Benchmark, ndims=None, popsize=None, stop_condition=None, f=.3, cr=.8, h=5, p_max=.25, r_arc=2.6, seed=None):
+    return _shade_variant(problem, ndims, popsize, stop_condition, f, cr, h, p_max,
+                          r_arc, seed, ops.params.jso, ops.mutation.current_to_pbestw)
+
+
+def ilshade(problem:Benchmark, ndims=None, popsize=None, stop_condition=None, f=.5, cr=.8, h=6, p_max=.2, r_arc=2.6, seed=None):
+    return _shade_variant(problem, ndims, popsize, stop_condition, f, cr, h, p_max,
+                          r_arc, seed, ops.params.ilshade, ops.mutation.current_to_pbest)
+
+
+def _shade_variant(problem, ndims, popsize, stop_condition, f, cr, h, p_max,
+                   r_arc, seed, param_rules, mutation):
+    events = PubSub()
+    fit_fn = problem.problem
+    lb=problem.lb
+    ub=problem.ub
+    params = Params(events=events, memory=ops.params.ilshade.memory(h))
+    p_min = p_max/2
+    search = create_optimizer(
+        seed=seed,
+        events=events,
+        init_strategy=ops.population.init.random_batch(popsize),
+        resize_strategy=ops.population.lpsr(pmin=4),
+        update_strategy=[
+            UpdateMethod(
+                mutation=mutation(
+                    f=params.adaptative(param_rules.cauchy(initial_value=f)),
+                    p=params.adaptative(ops.params.eval.linear(events=events,low=p_max, high=p_min)),
+                    include_archive=True
+                ),
+                crossover=ops.crossover.binomial(
+                    params.adaptative(param_rules.normal(initial_value=cr))
+                ),
+                reparation=ops.reparation.middle_from_parent(),
+                selection=ops.selection.elitist(),
+                accept_fitness_ties=True,
+            )
+        ],
+        stop_condition=stop_condition,
+        archive=ops.archive.fixed(round(popsize*r_arc)),
+        params=params,
+    )
+    return search(fit_fn, lb, ub, ndims)
+
 def get_stop_condition(ndims):
     return ops.stop_condition.max_evaluations(max_evals=ndims*10000)
 
@@ -187,49 +237,68 @@ def get_algos(ndims: int):
             r_arc=2.6, 
             stop_condition=get_stop_condition(ndims)
         ), 
-        # "EBDE": partial(
-        #     ebde, 
-        #     ndims=ndims,
-        #     popsize=100, 
-        #     f=.5, 
-        #     cr=.5, 
-        #     h=100, 
-        #     p=2/100, 
-        #     stop_condition=ops.stop_condition.max_evaluations(max_evals=ndims*10000)
-        # ) 
         "EBLSHADE": partial(
-                    eblshade, 
-                    ndims=ndims,
-                    popsize=18*ndims, 
-                    f=.5, 
-                    cr=.5, 
-                    h=5, 
-                    p=.11,
-                    r_arc=1.4,
-                    stop_condition=get_stop_condition(ndims)
-                ) 
+            eblshade, 
+            ndims=ndims,
+            popsize=18*ndims, 
+            f=.5, 
+            cr=.5, 
+            h=5, 
+            p=.11,
+            r_arc=1.4,
+            stop_condition=get_stop_condition(ndims)
+        ),
+        "ILSHADE": partial(
+            ilshade, ndims=ndims, popsize=12 * ndims,
+            stop_condition=get_stop_condition(ndims)
+        ),
+        "JSO": partial(
+            jso,
+            ndims=ndims,
+            popsize=int(25*math.log(ndims)*math.sqrt(ndims)),
+            f=.3, 
+            cr=.8, 
+            h=5,  
+            p_max=.25, 
+            r_arc=2.6,
+            stop_condition=get_stop_condition(ndims)
+        ),
+        "IPOP_CMAES": partial(ipop_cmaes, ndims=ndims, stop_condition=get_stop_condition(ndims)), 
     }
 
-if __name__ == "__main__":
-    argsize = len(sys.argv)
-    if argsize < 3:
-        print(
-            f"ERROR: Benchmark function not provided"
-            if argsize < 2 else
-            f"ERROR: Number of dimensions not provided"
-        )
-        sys.exit(1)
-    fnames = sys.argv[1] 
-    ndims = int(sys.argv[2])
-    fnames_part = fnames.replace(",", "_") 
+def run_all_dimensions(fnames, filename, runs=51):
+    for ndims in (10, 30, 50):
+        schedule = Path(__file__).with_name(f"experiment_competitors_all_{ndims}d.json")
+        Experiment(
+            filename=filename,
+            algos=get_algos(ndims),
+            problems=get_problems(fnames, ndims),
+            max_experiments=runs,
+            ndims=ndims,
+            seed_schedule=read_seed_schedule(schedule),
+        ).run()
 
-    expname = "experiment_competitors" if argsize < 4 else sys.argv[3] 
-    print(f"Running experiment {expname} on {fnames} for {ndims} dimensions")
+
+def main(argv):
+    if len(argv) not in (2, 3):
+        raise SystemExit("Usage: experiment_competitors.py FUNCTIONS NDIMS|all [PREFIX]")
+    functions, ndims = argv[:2]
+    prefix = argv[2] if len(argv) == 3 else "experiment_competitors"
+    stem = f"{prefix}_{functions.replace(',', '_')}"
+    fnames = None if functions == "all" else functions
+    if ndims == "all":
+        run_all_dimensions(fnames, Path(f"{stem}_all.csv"))
+        return
+
+    ndims = int(ndims)
     Experiment(
-        filename=f"{expname}_{fnames_part}_{ndims}d.csv",
+        filename=f"{stem}_{ndims}d.csv",
+        ndims=ndims,
         algos=get_algos(ndims),
-        problems=get_problems(fnames if fnames != "all" else None, ndims),
+        problems=get_problems(fnames, ndims),
         max_experiments=51,
-    ).run() 
-    sys.exit(0)
-        
+    ).run()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
