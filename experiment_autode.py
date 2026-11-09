@@ -71,7 +71,7 @@ __location__ = os.path.realpath(
 )
 
 train_ndims = [10, 30]
-test_ndims = [30, 50]
+test_ndims = [10, 30, 50]
 test_seed_files = {
     dim: os.path.join(__location__, f"experiment_competitors_all_{dim}d.json")
     for dim in test_ndims
