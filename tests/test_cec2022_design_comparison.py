@@ -126,14 +126,14 @@ class ConvergenceTests(unittest.TestCase):
                     patch('autode.lpsge.psgewr.logger'), \
                     patch.object(psgewr, 'independent_update', wraps=psgewr.independent_update) as update:
                 runner.collect(output)
-                self.assertEqual(update.call_count, 10)  # Random search never learns.
+                self.assertEqual(update.call_count, 8)  # Random search never learns.
                 runner.collect(output)
-                self.assertEqual(update.call_count, 10)
+                self.assertEqual(update.call_count, 8)
             with output.open() as file:
                 rows = list(csv.DictReader(file))
-            self.assertEqual(len(rows), 16)
+            self.assertEqual(len(rows), 14)
             for approach, counts in (
-                ('psge_reduction', [6, 10, 13, 15, 17, 18, 19]),
+                ('psge_reduction', [6, 11, 15, 17, 19]),
                 ('psge_fixed', [6, 10, 14, 18, 19]),
                 ('random', [6, 12, 18, 19]),
             ):

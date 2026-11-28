@@ -48,10 +48,12 @@ class _OptimalFound(Exception):
     """Stop the current search through its convergence callback."""
 
 
-def collect(output=OUTPUT):
+def collect(output=OUTPUT, *, approaches=None, search_seeds=None):
+    if approaches is None:
+        approaches = APPROACHES
     if TRAINING_RUNS < 1 or not DIMENSIONS or not PROBLEMS:
         raise ValueError("Select problems, dimensions, and at least one training run")
-    for name, config in APPROACHES.items():
+    for name, config in approaches.items():
         if name not in ("psge_reduction", "psge_fixed", "random"):
             raise ValueError(f"Unknown approach: {name}")
         if (config["population"] < 1
@@ -63,7 +65,7 @@ def collect(output=OUTPUT):
         raise ValueError("Unknown CEC2022 problem")
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    saved_seeds = {}
+    saved_seeds = {} if search_seeds is None else {name: search_seeds[name] for name in PROBLEMS}
     completed = set()
     if output.exists():
         with output.open(newline="") as file:
@@ -107,7 +109,7 @@ def collect(output=OUTPUT):
                 seed = int(np.random.SeedSequence(
                     [MASTER_SEED, int(name[1:])]
                 ).generate_state(1)[0])
-            for approach, config in APPROACHES.items():
+            for approach, config in approaches.items():
                 if (name, approach) in completed:
                     print(f"Skipping completed {approach}: {name}", flush=True)
                     continue

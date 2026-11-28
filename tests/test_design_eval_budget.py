@@ -45,7 +45,7 @@ class DesignBudgetTests(unittest.TestCase):
                         self.assertEqual(rows[-1]['design_evaluations'], budget)
                         self.assertEqual(sum(row['batch_size'] for row in rows), budget)
                         self.assertTrue(all(row['best_rmse'] == 0 for row in rows))
-                        self.assertTrue(all(row['population_size'] <= 4 for row in rows))
+                        self.assertTrue(all(row['population_size'] <= (6 if shrinking else 4) for row in rows))
                         if budget > 4:
                             self.assertGreater(len(rows), 1)  # Ignores YAML's 0 generations.
                             if not shrinking:
@@ -57,7 +57,7 @@ class DesignBudgetTests(unittest.TestCase):
                 search = PSGEWR(EvalFn(optimal_evaluation, [0.0]), None,
                                 20, pmin=4, max_design_evals=budget)
                 expected = next(generations for generations in range(1, budget) if
-                                20 + sum(max(4, round(20 * (1 - g / generations))) - 2
+                                20 + sum(max(4, round(20 * (1 - g / generations)))
                                          for g in range(1, generations)) >= budget)
                 search._max_g = search._infer_max_generations()
                 self.assertEqual(search._max_g, expected)
@@ -67,7 +67,7 @@ class DesignBudgetTests(unittest.TestCase):
                                      (max(4, round(20 * (1 - g / expected))), 2))
 
     def test_elites_match_fixed_and_shrinking_budget_horizons(self):
-        for shrinking, horizon in ((False, 8), (True, 17)):
+        for shrinking, horizon in ((False, 8), (True, 14)):
             search = PSGEWR(EvalFn(optimal_evaluation, [0.0]), None,
                             20, pmin=4, elitesize=2, max_design_evals=146,
                             shrink_population=shrinking)
@@ -94,13 +94,13 @@ class DesignBudgetTests(unittest.TestCase):
                 with patch('autode.lpsge.psgewr.logger'), parallel_config(backend='sequential'), \
                         contextlib.redirect_stdout(io.StringIO()):
                     result = search.run()
-                self.assertEqual(search._max_g, 15)
-                self.assertEqual([r['generation'] for r in rows], list(range(15)))
-                sizes = ([20, 19, 17, 16, 15, 13, 12, 11, 9, 8, 7, 5, 4, 4, 4]
-                         if shrinking else [20] * 15)
-                self.assertEqual([r['population_size'] for r in rows], sizes)
-                self.assertEqual([r['batch_size'] for r in rows],
-                                 [20] + [size - 2 for size in sizes[1:]])
+                self.assertEqual(search._max_g, 13 if shrinking else 15)
+                batches = ([20, 18, 17, 15, 14, 12, 11, 9, 8, 6, 5, 1]
+                           if shrinking else [20] + [18] * 14)
+                self.assertEqual([r['generation'] for r in rows], list(range(len(batches))))
+                self.assertEqual([r['batch_size'] for r in rows], batches)
+                self.assertEqual([r['population_size'] for r in rows],
+                                 [20] + [batch + 2 for batch in batches[1:]])
                 self.assertEqual(result['num_evals'], budget)
         fixed = PSGEWR(EvalFn(optimal_evaluation, [0.0]), None, 20,
                       elitesize=2, max_design_evals=136, shrink_population=False)

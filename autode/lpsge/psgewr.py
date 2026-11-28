@@ -196,7 +196,7 @@ class PSGEWR:
             print(f"Started generation {self._g}")
             population.sort(key=lambda x: x["fitness"])
             popsize, elite_size = self._get_gen_pop_def()
-            if self._max_design_evals is not None:
+            if not self._shrink_population:
                 popsize -= elite_size
             popsize = self._limit_batch_size(popsize)
             if not best:
@@ -257,34 +257,31 @@ class PSGEWR:
         return min(self._elitesize, population_size)
 
     def _infer_max_generations(self):
-        """Smallest total-generation horizon covering the budget (IV-D, Eq. 7).
+        """Infer a budget horizon including initialization.
 
-        Initialization is charged once; each later generation evaluates only
-        its scheduled population minus retained elites. The no-budget path
-        preserves the legacy offspring/population convention.
-        The final batch is still capped to the remaining design budget.
+        Shrinkage schedules offspring directly. In a fixed population, retained
+        elites occupy slots and only the remaining slots require evaluation.
         """
         if self._max_design_evals is None:
             return params["GENERATIONS"]
         remaining = self._max_design_evals - self._pinit
         if remaining <= 0:
             return 1
-        if self._pinit <= self._elitesize:
-            raise ValueError("population must exceed elites to evaluate new designs")
         if not self._shrink_population:
+            if self._pinit <= self._elitesize:
+                raise ValueError("population must exceed elites to evaluate new designs")
             return 1 + math.ceil(remaining / (self._pinit - self._elite_count(self._pinit)))
-        minimum_offspring = max(1, self._pmin - self._elite_count(self._pmin))
+        minimum_offspring = max(1, self._pmin)
         low, high = 2, 1 + math.ceil(remaining / minimum_offspring)
 
         def capacity_for(horizon):
             capacity = 0
             for g in range(1, horizon):
                 size = max(self._pmin, round(self._pinit * (1 - g / horizon)))
-                capacity += size - self._elite_count(size)
+                capacity += size
             return capacity
 
-        # If the minimum population consists entirely of elites, late
-        # generations add no evaluations; expand until the horizon covers E.
+        # With a zero minimum, rounding can leave late batches empty.
         while capacity_for(high) < remaining:
             high *= 2
         while low < high:
