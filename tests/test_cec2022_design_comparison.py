@@ -27,7 +27,7 @@ class ConvergenceTests(unittest.TestCase):
                 output = Path(folder) / 'optimal.csv'
                 with patch.multiple(runner, APPROACHES=approaches, PROBLEMS=('F1',),
                                     DIMENSIONS=(10, 20), TRAINING_RUNS=5,
-                                    MAX_DESIGN_EVALS=19, MASTER_SEED=2022), \
+                                    MAX_DESIGN_EVALS=136, MASTER_SEED=2022), \
                         patch.object(psgewr.PSGEWR, '_evaluate_all', evaluate), \
                         patch('autode.lpsge.psgewr.logger'):
                     runner.collect(output)
@@ -83,11 +83,11 @@ class ConvergenceTests(unittest.TestCase):
                     patch('autode.lpsge.auto_de.auto_de_eval', side_effect=evaluate), \
                     patch.object(runner, 'search_optimizer', wraps=runner.search_optimizer) as search:
                 runner.collect(output)
-            self.assertEqual(search.call_count, 3)  # One search per approach, not per dimension.
+            self.assertEqual(search.call_count, len(approaches))  # One search per approach, not per dimension.
             for call in search.call_args_list:
                 self.assertEqual([p.ndims for p in call.kwargs['problems']], [10, 20])
                 self.assertEqual(call.kwargs['nruns'], 5)
-            self.assertEqual(len(calls), 3 * 3 * 5 * 2)
+            self.assertEqual(len(calls), len(approaches) * 3 * 5 * 2)
             reference = calls[:10]
             self.assertEqual([dim for dim, _ in reference], [10, 20] * 5)
             self.assertEqual(len(set(seed for _, seed in reference)), 10)
@@ -95,7 +95,7 @@ class ConvergenceTests(unittest.TestCase):
                 self.assertEqual(calls[offset:offset + 10], reference)
             with output.open() as file:
                 rows = list(csv.DictReader(file))
-            self.assertEqual(len(rows), 3)
+            self.assertEqual(len(rows), len(approaches))
             for row in rows:
                 self.assertEqual(row['dimensions'], '10,20')
                 self.assertEqual(row['training_runs'], '5')
@@ -103,11 +103,14 @@ class ConvergenceTests(unittest.TestCase):
                 self.assertAlmostEqual(float(row['best_rmse']), math.sqrt((3**2 + 4**2) / 2))
 
     def test_generation_counts_budgets_seeds_and_best_so_far(self):
-        approaches = {
-            'psge_reduction': dict(generations=3, population=6, minimum_population=2),
-            'psge_fixed': dict(generations=2, population=6, minimum_population=6),
-            'random': dict(generations=1, population=6, minimum_population=6),
+        # Cumulative candidate counts from the published full-budget runs.
+        schedules = {
+            'psge_conventional_shrinkage': [20, 37, 52, 66, 79, 90, 100, 109, 116, 122, 127, 130, 132, 134, 136],
+            'psge_proposed_shrinkage': [20, 38, 55, 70, 84, 96, 107, 116, 124, 130, 135, 136],
+            'psge_fixed': [20, 38, 56, 74, 92, 110, 128, 136],
+            'random': [20, 40, 60, 80, 100, 120, 136],
         }
+        self.assertEqual(set(runner.APPROACHES), set(schedules))
         seeds = []
         def evaluate(search, individuals):
             seeds.append(tuple(search._eval_seeds))
@@ -119,24 +122,20 @@ class ConvergenceTests(unittest.TestCase):
                 search._numevals += search._nruns
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / 'convergence.csv'
-            with patch.multiple(runner, APPROACHES=approaches, DIMENSIONS=(10,),
-                                PROBLEMS=('F1',), TRAINING_RUNS=2, MAX_DESIGN_EVALS=19,
+            with patch.multiple(runner, DIMENSIONS=(10,),
+                                PROBLEMS=('F1',), TRAINING_RUNS=2, MAX_DESIGN_EVALS=136,
                                 MASTER_SEED=2022), \
                     patch.object(psgewr.PSGEWR, '_evaluate_all', evaluate), \
                     patch('autode.lpsge.psgewr.logger'), \
                     patch.object(psgewr, 'independent_update', wraps=psgewr.independent_update) as update:
                 runner.collect(output)
-                self.assertEqual(update.call_count, 8)  # Random search never learns.
+                self.assertEqual(update.call_count, 14 + 11 + 7)  # Random search never learns.
                 runner.collect(output)
-                self.assertEqual(update.call_count, 8)
+                self.assertEqual(update.call_count, 14 + 11 + 7)
             with output.open() as file:
                 rows = list(csv.DictReader(file))
-            self.assertEqual(len(rows), 14)
-            for approach, counts in (
-                ('psge_reduction', [6, 11, 15, 17, 19]),
-                ('psge_fixed', [6, 10, 14, 18, 19]),
-                ('random', [6, 12, 18, 19]),
-            ):
+            self.assertEqual(len(rows), sum(map(len, schedules.values())))
+            for approach, counts in schedules.items():
                 selected = [r for r in rows if r['approach'] == approach]
                 self.assertEqual([int(r['generation']) for r in selected], list(range(len(counts))))
                 self.assertEqual([int(r['design_evaluations']) for r in selected], counts)

@@ -1,3 +1,4 @@
+import argparse
 import math
 import sys
 from pathlib import Path
@@ -14,7 +15,7 @@ from autode.core import (
     PubSub
 )
 import autode.operators as ops
-from experiment_autode import CEC_PROBLEMS, cec_instance
+from experiment_autode import CEC_PROBLEMS, cec_instance, validation_schedule
 from autode.experiment.seeds import read_seed_schedule
 from ipop_cmaes import ipop_cmaes
 
@@ -266,36 +267,48 @@ def get_algos(ndims: int):
         "IPOP_CMAES": partial(ipop_cmaes, ndims=ndims, stop_condition=get_stop_condition(ndims)), 
     }
 
-def run_all_dimensions(fnames, filename, runs=51):
-    for ndims in (10, 30, 50):
-        schedule = Path(__file__).with_name(f"experiment_competitors_all_{ndims}d.json")
+def run_all_dimensions(fnames, filename, runs=51, supplementary=None):
+    dimensions = (10, 30, 50)
+    instances = {dim: get_problems(fnames, dim) for dim in dimensions}
+    schedules = {
+        dim: validation_schedule(dim, instances[dim], runs, supplementary, Path(filename).parent)
+        for dim in dimensions
+    }
+    for ndims in dimensions:
         Experiment(
             filename=filename,
             algos=get_algos(ndims),
-            problems=get_problems(fnames, ndims),
+            problems=instances[ndims],
             max_experiments=runs,
             ndims=ndims,
-            seed_schedule=read_seed_schedule(schedule),
+            seed_schedule=read_seed_schedule(schedules[ndims]),
         ).run()
 
 
 def main(argv):
-    if len(argv) not in (2, 3):
-        raise SystemExit("Usage: experiment_competitors.py FUNCTIONS NDIMS|all [PREFIX]")
-    functions, ndims = argv[:2]
-    prefix = argv[2] if len(argv) == 3 else "experiment_competitors"
-    stem = f"{prefix}_{functions.replace(',', '_')}"
-    fnames = None if functions == "all" else functions
-    if ndims == "all":
-        run_all_dimensions(fnames, Path(f"{stem}_all.csv"))
+    parser = argparse.ArgumentParser(description="Run CEC2017 baselines.")
+    parser.add_argument("functions", help="all or comma-separated function names")
+    parser.add_argument("ndims", choices=["10", "30", "50", "all"])
+    parser.add_argument("prefix", nargs="?", default="experiment_competitors")
+    parser.add_argument("--supplementary", type=Path, help="Journal data directory")
+    args = parser.parse_args(argv)
+    stem = f"{args.prefix}_{args.functions.replace(',', '_')}"
+    if args.supplementary is not None:
+        stem += "_published"
+    fnames = None if args.functions == "all" else args.functions
+    if args.ndims == "all":
+        run_all_dimensions(fnames, Path(f"{stem}_all.csv"), supplementary=args.supplementary)
         return
 
-    ndims = int(ndims)
+    ndims = int(args.ndims)
+    problems = get_problems(fnames, ndims)
+    schedule = validation_schedule(ndims, problems, 51, args.supplementary, Path(stem).parent)
     Experiment(
         filename=f"{stem}_{ndims}d.csv",
         ndims=ndims,
         algos=get_algos(ndims),
-        problems=get_problems(fnames, ndims),
+        problems=problems,
+        seed_schedule=read_seed_schedule(schedule),
         max_experiments=51,
     ).run()
 

@@ -9,6 +9,7 @@ Each search stops after recording a generation whose best RMSE is zero.
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import secrets
 from pathlib import Path
@@ -31,7 +32,8 @@ MAX_DESIGN_EVALS = 136  # Section IV-D example; includes initialization.
 PARAMETERS_FILE = ROOT / "autode" / "standard.yml"
 OUTPUT = ROOT / "results" / "cec2022_ioh_design_convergence.csv"
 APPROACHES = {
-    "psge_reduction": {"population": 20, "minimum_population": 4},
+    "psge_conventional_shrinkage": {"population": 20, "minimum_population": 4},
+    "psge_proposed_shrinkage": {"population": 20, "minimum_population": 4},
     "psge_fixed": {"population": 20, "minimum_population": 20},
     "random": {"population": 20, "minimum_population": 20},
 }
@@ -54,7 +56,7 @@ def collect(output=OUTPUT, *, approaches=None, search_seeds=None):
     if TRAINING_RUNS < 1 or not DIMENSIONS or not PROBLEMS:
         raise ValueError("Select problems, dimensions, and at least one training run")
     for name, config in approaches.items():
-        if name not in ("psge_reduction", "psge_fixed", "random"):
+        if name not in APPROACHES:
             raise ValueError(f"Unknown approach: {name}")
         if (config["population"] < 1
                 or not 1 <= config["minimum_population"] <= config["population"]):
@@ -81,6 +83,12 @@ def collect(output=OUTPUT, *, approaches=None, search_seeds=None):
             seed = int(row["search_seed"])
             if saved_seeds.setdefault(row["problem"], seed) != seed:
                 raise ValueError("Existing convergence CSV has inconsistent seeds")
+            # Historical comparison and proposed-only rerun files shared one label.
+            if row["approach"] == "psge_reduction":
+                row["approach"] = (
+                    "psge_proposed_shrinkage" if output.name.startswith("cec2022_shrinkage_fix")
+                    else "psge_conventional_shrinkage"
+                )
             histories[(row["problem"], row["approach"])] = row
         for key, last in histories.items():
             if (int(last["design_evaluations"]) >= MAX_DESIGN_EVALS
@@ -135,7 +143,10 @@ def collect(output=OUTPUT, *, approaches=None, search_seeds=None):
                             elitesize=ELITES,
                             seed=seed,
                             max_design_evals=MAX_DESIGN_EVALS,
-                            shrink_population=approach == "psge_reduction",
+                            shrink_population=approach in (
+                                "psge_conventional_shrinkage", "psge_proposed_shrinkage"
+                            ),
+                            include_elites_in_shrink_cnt=approach == "psge_conventional_shrinkage",
                             convergence_callback=emit,
                             search_strategy="random" if approach == "random" else "psge",
                         )
@@ -144,5 +155,29 @@ def collect(output=OUTPUT, *, approaches=None, search_seeds=None):
     print(f"Convergence data saved to {output}")
 
 
+def published_schedules(directory):
+    """Recover the five paired searches per problem in CSV encounter order."""
+    by_problem = {problem: {} for problem in PROBLEMS}
+    with (directory / "cec2022_results.csv").open(newline="") as file:
+        for row in csv.DictReader(file):
+            seeds = by_problem[row["problem"]]
+            seeds.setdefault(int(row["search_seed"]), set()).add(row["approach"])
+    for problem, seeds in by_problem.items():
+        if len(seeds) != 5 or any(methods != set(APPROACHES) for methods in seeds.values()):
+            raise ValueError(f"Expected five paired search seeds for {problem}")
+    return [dict(zip(PROBLEMS, values)) for values in zip(*by_problem.values())]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Compare four CEC2022 design strategies.")
+    parser.add_argument("--supplementary", type=Path, help="Replay all five journal seed schedules")
+    args = parser.parse_args(argv)
+    if args.supplementary is None:
+        collect()
+    else:
+        for run, seeds in enumerate(published_schedules(args.supplementary), 1):
+            collect(OUTPUT.with_name(f"cec2022_published_{run}.csv"), search_seeds=seeds)
+
+
 if __name__ == "__main__":
-    collect()
+    main()

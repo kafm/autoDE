@@ -19,6 +19,9 @@ class CompetitorDimensionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             competitors, "get_algos", return_value={"A": search, "B": search}
         ):
+            for dim in (10, 30, 50):
+                schedule = Path(tmp) / f"experiment_competitors_all_{dim}d.json"
+                schedule.write_text('{"F6": [%d]}' % (1000 + dim))
             filename = Path(tmp) / "test.csv"
             with self.assertRaises(InterruptedError):
                 competitors.run_all_dimensions("F6", filename, runs=1)
@@ -30,7 +33,7 @@ class CompetitorDimensionTests(unittest.TestCase):
             self.assertEqual([(int(r["ndims"]), r["algo"]) for r in rows],
                              [(d, a) for d in (10, 30, 50) for a in ("A", "B")])
             for row in rows:
-                schedule = Path(competitors.__file__).with_name(
+                schedule = Path(tmp).joinpath(
                     f"experiment_competitors_all_{row['ndims']}d.json"
                 )
                 self.assertEqual(int(row["seed"]), competitors.read_seed_schedule(schedule)["F6"][0])
@@ -48,6 +51,6 @@ class CompetitorDimensionTests(unittest.TestCase):
     def test_cli_preserves_filename_pattern(self):
         with patch.object(competitors, "run_all_dimensions") as run:
             competitors.main(["all", "all"])
-            run.assert_called_once_with(None, Path("experiment_competitors_all_all.csv"))
+            run.assert_called_once_with(None, Path("experiment_competitors_all_all.csv"), supplementary=None)
             competitors.main(["F6,F10", "all", "trial"])
-            run.assert_called_with("F6,F10", Path("trial_F6_F10_all.csv"))
+            run.assert_called_with("F6,F10", Path("trial_F6_F10_all.csv"), supplementary=None)

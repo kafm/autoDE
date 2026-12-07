@@ -6,9 +6,6 @@ import numpy as np
 from autode.core.stop_condition import StopCondition
 from autode.lpsge.auto_de import ProblemInstance
 
-# Keep the standalone NumPy reference evaluator available to existing callers.
-from .cec2022 import CEC2022
-
 
 class _IOHEvaluator:
     def __init__(self, num: int, ndims: int):

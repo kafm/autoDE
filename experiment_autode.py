@@ -1,6 +1,12 @@
 from typing import List, Tuple
 
-import os, sys
+import argparse
+import csv
+import json
+import os
+from pathlib import Path
+
+from autode.experiment.seeds import load_seed_schedule, read_seed_schedule
 from autode.lpsge import Experiment, ExperimentProblems, ProblemInstance
 from autode.core.stop_condition import StopCondition
 from cec2017.functions import *
@@ -72,10 +78,6 @@ __location__ = os.path.realpath(
 
 train_ndims = [10, 30]
 test_ndims = [10, 30, 50]
-test_seed_files = {
-    dim: os.path.join(__location__, f"experiment_competitors_all_{dim}d.json")
-    for dim in test_ndims
-}
 parameters_file = os.path.join(__location__, "autode", "standard.yml")
 nruns = 5
 popsize = 20
@@ -83,27 +85,62 @@ elitesize = 2
 pmin = 4
 
 
-if __name__ == "__main__":
-    argsize = len(sys.argv)
-    if argsize < 2:
-        print("ERROR: Benchmark functions not provided")
-        sys.exit(1)
-    print(sys.argv)
-    fnames = sys.argv[1]
+def validation_schedule(dim, problems, runs, supplementary=None, directory=Path(".")):
+    """Share one schedule per dimension across AUTO and all baselines."""
+    if supplementary is None:
+        path = directory / f"experiment_competitors_all_{dim}d.json"
+        load_seed_schedule(path, problems, runs)
+    else:
+        path = supplementary / f"cec2017_test_seeds_{dim}d.json"
+        seeds = read_seed_schedule(path)
+        for problem in problems:
+            if len(seeds.get(problem, [])) < runs:
+                raise ValueError(f"{path} needs {runs} seeds for {problem}")
+    return str(path)
 
-    print(f"Running experiment autode psgewr on {fnames}")
-    fnames_part = fnames.replace(",", "_")
+
+def prepare_training_seeds(name, problems, supplementary):
+    with (supplementary / "cec2017_autode_train.csv").open(newline="") as file:
+        seeds = {row["problem"]: [int(row["seed"])] for row in csv.DictReader(file)}
+    if not set(problems).issubset(seeds):
+        raise ValueError("Missing published training seeds")
+    path = Path(f"{name}_train.json")
+    if path.exists():
+        if read_seed_schedule(path) != seeds:
+            raise ValueError(f"Conflicting training schedule in {path}")
+    else:
+        path.write_text(json.dumps(seeds, indent=2) + "\n")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Design and validate CEC2017 optimizers.")
+    parser.add_argument("functions", help="all or comma-separated names such as F1,F3")
+    parser.add_argument("--supplementary", type=Path, help="Journal data directory")
+    args = parser.parse_args(argv)
+    fnames = args.functions
+    problems = get_problems(None if fnames == "all" else fnames, train_ndims, test_ndims)
+    name = "experiment_autode_" + fnames.replace(",", "_")
+    test_seed_files = {
+        dim: validation_schedule(dim, problems, 51, args.supplementary)
+        for dim in test_ndims
+    }
+    if args.supplementary is not None:
+        name += "_published"
+        prepare_training_seeds(name, problems, args.supplementary)
 
     Experiment(
-        name=f"experiment_autode_{fnames_part}", 
-        problems=get_problems(fnames if fnames != "all" else None, train_ndims, test_ndims),
-        parameters_file=parameters_file, 
-        popsize=popsize, 
+        name=name,
+        problems=problems,
+        parameters_file=parameters_file,
+        popsize=popsize,
         max_experiments=51,
-        pmin = pmin,
-        elitesize = elitesize,
-        rmethod ="kruns", 
-        nruns = nruns,
+        pmin=pmin,
+        elitesize=elitesize,
+        rmethod="kruns",
+        nruns=nruns,
         test_seed_file=test_seed_files,
     ).run()
-    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

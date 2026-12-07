@@ -66,12 +66,14 @@ class PSGEWR:
         nruns: int = 5,
         seed: int = None,
         shrink_population: bool = True,
+        include_elites_in_shrink_cnt: bool = False,
         convergence_callback: Callable[[dict], None] | None = None,
         generations: int | None = None,
         max_design_evals: int | None = None,
     ):
         self._seed = secrets.randbits(32) if seed is None else seed
         self._shrink_population = shrink_population
+        self._include_elites_in_shrink_cnt = include_elites_in_shrink_cnt
         self._convergence_callback = convergence_callback
         self._generations = generations
         if max_design_evals is not None and (
@@ -196,7 +198,7 @@ class PSGEWR:
             print(f"Started generation {self._g}")
             population.sort(key=lambda x: x["fitness"])
             popsize, elite_size = self._get_gen_pop_def()
-            if not self._shrink_population:
+            if not self._shrink_population or self._include_elites_in_shrink_cnt:
                 popsize -= elite_size
             popsize = self._limit_batch_size(popsize)
             if not best:
@@ -259,8 +261,8 @@ class PSGEWR:
     def _infer_max_generations(self):
         """Infer a budget horizon including initialization.
 
-        Shrinkage schedules offspring directly. In a fixed population, retained
-        elites occupy slots and only the remaining slots require evaluation.
+        Proposed shrinkage schedules offspring directly. Conventional shrinkage
+        and fixed populations reserve slots for retained elites.
         """
         if self._max_design_evals is None:
             return params["GENERATIONS"]
@@ -271,6 +273,8 @@ class PSGEWR:
             if self._pinit <= self._elitesize:
                 raise ValueError("population must exceed elites to evaluate new designs")
             return 1 + math.ceil(remaining / (self._pinit - self._elite_count(self._pinit)))
+        if self._include_elites_in_shrink_cnt and self._pinit <= self._elitesize:
+            raise ValueError("population must exceed elites to evaluate new designs")
         minimum_offspring = max(1, self._pmin)
         low, high = 2, 1 + math.ceil(remaining / minimum_offspring)
 
@@ -278,6 +282,8 @@ class PSGEWR:
             capacity = 0
             for g in range(1, horizon):
                 size = max(self._pmin, round(self._pinit * (1 - g / horizon)))
+                if self._include_elites_in_shrink_cnt:
+                    size -= self._elite_count(size)
                 capacity += size
             return capacity
 

@@ -201,8 +201,12 @@ def search_optimizer(
     search_strategy: str = "psge",
     generations: Optional[int] = None,
     max_design_evals: Optional[int] = None,
+    include_elites_in_shrink_cnt: bool = False,
 ):
     """Search DE designs using the existing parameter-file configuration.
+
+    With shrinkage, include_elites_in_shrink_cnt=True reserves slots for
+    elites (conventional). False retains elites in addition to offspring.
 
     max_design_evals counts candidate designs, including initialization, not
     their repeated DE runs or objective calls. When supplied it replaces the
@@ -226,6 +230,7 @@ def search_optimizer(
         nruns=nruns,
         seed=seed,
         shrink_population=shrink_population,
+        include_elites_in_shrink_cnt=include_elites_in_shrink_cnt,
         convergence_callback=convergence_callback,
         generations=generations,
         max_design_evals=max_design_evals,

@@ -1,15 +1,15 @@
+# Experiment runners and tests (CPython 3.14)
+CEC2017 @ git+https://github.com/tilleyd/cec2017-py.git@424a9fa2757914c3e4cfdd8f59a268b1aeb3197f
 cmaes==0.13.1
 ioh==0.3.22
 joblib==1.6.0
-Jinja2==3.1.6
-mlx==0.32.4; sys_platform == "darwin" and platform_machine == "arm64"
-numpy==2.5.2
+matplotlib==3.11.2
 numba==0.67.0
-opfunu==1.0.4
-pandas==2.0.2
-PyYAML==6.0
+numpy==2.5.4
+opfunu==1.0.1
+pandas==3.0.6
 PyYAML==6.0.3
 scipy==1.18.1
-SQLAlchemy==2.0.18
-torch==2.1.2
+# distutils and pkg_resources are imported by SGE and opfunu.
+setuptools==81.0.0
 tqdm==4.65.0
